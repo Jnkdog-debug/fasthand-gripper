@@ -1,0 +1,187 @@
+<?xml version='1.0' encoding='utf-8'?>
+<robot name="fasthand_fr3_id63p3_short10">
+  <!-- Source CAD: FastHand_FR3_Gemini305_Short10_ID63p3_Fit.step. URDF uses SI; mesh vertices are in mm and scaled by 0.001. Joint zero is the STEP pose; positive is inwards. Limits, effort, velocity, inertials and camera extrinsics are initial model values. -->
+  <material name="palm_blue">
+    <color rgba="0.30 0.51 0.58 1" />
+  </material>
+  <material name="finger_blue">
+    <color rgba="0.54 0.65 0.75 1" />
+  </material>
+  <material name="finger_light">
+    <color rgba="0.72 0.78 0.83 1" />
+  </material>
+  <material name="camera_charcoal">
+    <color rgba="0.19 0.22 0.25 1" />
+  </material>
+  <link name="fr3_gripper_mount" />
+  <link name="gripper_base_link">
+    <inertial>
+      <origin xyz="-3.106243933e-06 0.001192678812 0.01277951948" rpy="0 0 0" />
+      <mass value="0.1508173971" />
+      <inertia ixx="7.32745933e-05" ixy="1.535794084e-10" ixz="4.389053503e-09" iyy="0.0001679882677" iyz="2.671565735e-07" izz="0.0001986396965" />
+    </inertial>
+    <visual name="gripper_base_link_visual">
+      <geometry>
+        <mesh filename="package://fasthand_fr3_description/meshes/gripper_base_link_visual.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="palm_blue" />
+    </visual>
+    <collision name="gripper_base_link_collision">
+      <geometry>
+        <mesh filename="package://fasthand_fr3_description/meshes/gripper_base_link_collision.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="gripper_base_fixed" type="fixed">
+    <origin xyz="0 0 0" rpy="0 0 0" />
+    <parent link="fr3_gripper_mount" />
+    <child link="gripper_base_link" />
+  </joint>
+  <link name="left_proximal_link">
+    <inertial>
+      <origin xyz="0.0004782280269 -0.001341418097 0.02495790182" rpy="0 0 0" />
+      <mass value="0.02847446121" />
+      <inertia ixx="1.363166399e-05" ixy="-1.226373631e-09" ixz="-1.847030132e-07" iyy="1.160973996e-05" iyz="-9.860075051e-08" izz="4.100817137e-06" />
+    </inertial>
+    <visual name="left_proximal_link_visual">
+      <geometry>
+        <mesh filename="package://fasthand_fr3_description/meshes/left_proximal_link_visual.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="finger_blue" />
+    </visual>
+    <collision name="left_proximal_link_collision">
+      <geometry>
+        <mesh filename="package://fasthand_fr3_description/meshes/left_proximal_link_collision.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="left_distal_link">
+    <inertial>
+      <origin xyz="0.001405346681 -0.000619357905 0.01817787741" rpy="0 0 0" />
+      <mass value="0.02467982429" />
+      <inertia ixx="7.888677434e-06" ixy="-2.145493335e-08" ixz="-5.902889118e-07" iyy="6.00563247e-06" iyz="-2.77847466e-07" izz="3.320345563e-06" />
+    </inertial>
+    <visual name="left_distal_link_visual">
+      <geometry>
+        <mesh filename="package://fasthand_fr3_description/meshes/left_distal_link_visual.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="finger_light" />
+    </visual>
+    <collision name="left_distal_link_collision">
+      <geometry>
+        <mesh filename="package://fasthand_fr3_description/meshes/left_distal_link_collision.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="left_shoulder_joint" type="revolute">
+    <origin xyz="-0.043 0 0.04" rpy="0 0 0" />
+    <parent link="gripper_base_link" />
+    <child link="left_proximal_link" />
+    <axis xyz="0 1 0" />
+    <limit lower="-0.174532925199" upper="0.244346095279" effort="0.25" velocity="4.0" />
+  </joint>
+  <joint name="left_elbow_joint" type="revolute">
+    <origin xyz="0.0009255821042 0 0.04749098123" rpy="0 0 0" />
+    <parent link="left_proximal_link" />
+    <child link="left_distal_link" />
+    <axis xyz="0 1 0" />
+    <limit lower="-0.174532925199" upper="0.244346095279" effort="0.25" velocity="4.0" />
+  </joint>
+  <link name="left_fingertip" />
+  <joint name="left_fingertip_fixed" type="fixed">
+    <origin xyz="0.0005113506956 0 0.04487769263" rpy="0 0 0" />
+    <parent link="left_distal_link" />
+    <child link="left_fingertip" />
+  </joint>
+  <link name="right_proximal_link">
+    <inertial>
+      <origin xyz="0.0004782280269 -0.001341418097 0.02495790182" rpy="0 0 0" />
+      <mass value="0.02847446121" />
+      <inertia ixx="1.363166399e-05" ixy="-1.226373631e-09" ixz="-1.847030131e-07" iyy="1.160973996e-05" iyz="-9.860075051e-08" izz="4.100817137e-06" />
+    </inertial>
+    <visual name="right_proximal_link_visual">
+      <geometry>
+        <mesh filename="package://fasthand_fr3_description/meshes/right_proximal_link_visual.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="finger_blue" />
+    </visual>
+    <collision name="right_proximal_link_collision">
+      <geometry>
+        <mesh filename="package://fasthand_fr3_description/meshes/right_proximal_link_collision.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="right_distal_link">
+    <inertial>
+      <origin xyz="-0.0008638660576 -0.000619357905 0.01822210355" rpy="0 0 0" />
+      <mass value="0.02467982429" />
+      <inertia ixx="7.929086785e-06" ixy="1.323144533e-08" ixz="4.460468078e-07" iyy="6.009890739e-06" iyz="-2.78523491e-07" izz="3.284194481e-06" />
+    </inertial>
+    <visual name="right_distal_link_visual">
+      <geometry>
+        <mesh filename="package://fasthand_fr3_description/meshes/right_distal_link_visual.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="finger_light" />
+    </visual>
+    <collision name="right_distal_link_collision">
+      <geometry>
+        <mesh filename="package://fasthand_fr3_description/meshes/right_distal_link_collision.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="right_shoulder_joint" type="revolute">
+    <origin xyz="0.043 0 0.04" rpy="0 0 0" />
+    <parent link="gripper_base_link" />
+    <child link="right_proximal_link" />
+    <axis xyz="0 -1 0" />
+    <limit lower="-0.174532925199" upper="0.244346095279" effort="0.25" velocity="4.0" />
+  </joint>
+  <joint name="right_elbow_joint" type="revolute">
+    <origin xyz="0.0009255821042 0 0.04749098123" rpy="0 0 0" />
+    <parent link="right_proximal_link" />
+    <child link="right_distal_link" />
+    <axis xyz="0 -1 0" />
+    <limit lower="-0.174532925199" upper="0.244346095279" effort="0.25" velocity="4.0" />
+  </joint>
+  <link name="right_fingertip" />
+  <joint name="right_fingertip_fixed" type="fixed">
+    <origin xyz="0.0003227942671 0 0.0451886919" rpy="0 0 0" />
+    <parent link="right_distal_link" />
+    <child link="right_fingertip" />
+  </joint>
+  <link name="gemini305_link">
+    <inertial>
+      <origin xyz="0.01182687071 0.0001596495823 -0.0004968068706" rpy="0 0 0" />
+      <mass value="0.068" />
+      <inertia ixx="2.557717095e-05" ixy="1.824397156e-08" ixz="2.487557214e-07" iyy="1.675086162e-05" iyz="-9.113590893e-08" izz="1.618637154e-05" />
+    </inertial>
+    <visual name="gemini305_link_visual">
+      <geometry>
+        <mesh filename="package://fasthand_fr3_description/meshes/gemini305_link_visual.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="camera_charcoal" />
+    </visual>
+    <collision name="gemini305_link_collision">
+      <geometry>
+        <mesh filename="package://fasthand_fr3_description/meshes/gemini305_link_collision.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="gemini305_mount_fixed" type="fixed">
+    <origin xyz="0 0.046 0.024" rpy="0 -1.570796327 1.570796327" />
+    <parent link="gripper_base_link" />
+    <child link="gemini305_link" />
+  </joint>
+  <link name="gemini305_optical_frame" />
+  <joint name="gemini305_optical_fixed" type="fixed">
+    <origin xyz="0.02303 0 0" rpy="-1.570796327 0 -1.570796327" />
+    <parent link="gemini305_link" />
+    <child link="gemini305_optical_frame" />
+  </joint>
+  <link name="gripper_tcp" />
+  <joint name="gripper_tcp_fixed" type="fixed">
+    <origin xyz="0 0 0.119" rpy="0 0 0" />
+    <parent link="gripper_base_link" />
+    <child link="gripper_tcp" />
+  </joint>
+</robot>

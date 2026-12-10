@@ -1,0 +1,99 @@
+{
+  "schema": 1,
+  "servos": {
+    "2": {
+      "zero_ticks": 3469,
+      "identity": {
+        "firmware": "032e000a1f",
+        "secondary_id": 253,
+        "range": [
+          0,
+          4095
+        ],
+        "resolution": 1,
+        "mode": 4
+      },
+      "role": "left_shoulder",
+      "sign": 1,
+      "calibration_endpoints": {
+        "a": 3476,
+        "b": 5065
+      },
+      "range_deg": [
+        0.615234375,
+        140.2734375
+      ]
+    },
+    "1": {
+      "zero_ticks": -419,
+      "identity": {
+        "firmware": "032e000a1f",
+        "secondary_id": 253,
+        "range": [
+          0,
+          4095
+        ],
+        "resolution": 1,
+        "mode": 4
+      },
+      "role": "left_elbow",
+      "sign": 1,
+      "calibration_endpoints": {
+        "a": -414,
+        "b": 1850
+      },
+      "range_deg": [
+        0.439453125,
+        199.423828125
+      ]
+    },
+    "3": {
+      "zero_ticks": 2810,
+      "identity": {
+        "firmware": "032e000a1f",
+        "secondary_id": 253,
+        "range": [
+          0,
+          4095
+        ],
+        "resolution": 1,
+        "mode": 4
+      },
+      "role": "right_shoulder",
+      "sign": 1,
+      "calibration_endpoints": {
+        "a": 2795,
+        "b": 4351
+      },
+      "range_deg": [
+        -1.318359375,
+        135.439453125
+      ]
+    },
+    "4": {
+      "zero_ticks": 2349,
+      "identity": {
+        "firmware": "032e000a1f",
+        "secondary_id": 253,
+        "range": [
+          0,
+          4095
+        ],
+        "resolution": 1,
+        "mode": 4
+      },
+      "role": "right_elbow",
+      "sign": 1,
+      "calibration_endpoints": {
+        "a": 2344,
+        "b": 4493
+      },
+      "range_deg": [
+        -0.439453125,
+        188.4375
+      ]
+    }
+  },
+  "hardware_zero_pending": true,
+  "hardware_zero_definition": "mechanical_open"
+}

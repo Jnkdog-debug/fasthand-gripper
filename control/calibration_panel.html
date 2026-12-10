@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FastHand 校准</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: #f1f4f6; color: #182c34; font: 16px system-ui, sans-serif; }
+main { max-width: 1080px; margin: 40px auto; padding: 0 24px; }
+header { display: flex; justify-content: space-between; align-items: center; gap: 20px; }
+h1 { font-size: 28px; margin: 0 0 12px; }
+p { line-height: 1.7; }
+button, select { font: inherit; padding: 12px 16px; border-radius: 8px; border: 1px solid #becbd0; background: white; cursor: pointer; color: inherit; }
+button:hover { border-color: #086d70; background: #e8f5f3; }
+button:disabled { opacity: .45; cursor: default; }
+.card { background: white; border-radius: 14px; padding: 24px; margin-top: 24px; }
+.table { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; white-space: nowrap; }
+td, th { padding: 14px 12px; text-align: left; border-bottom: 1px solid #e2e8eb; }
+th { font-weight: 500; color: #53676f; }
+tr.selected { background: #e8f5f3; }
+tr { cursor: pointer; }
+.actions { display: flex; gap: 12px; flex-wrap: wrap; margin: 18px 0; }
+.primary { background: #086d70; color: white; border-color: #086d70; }
+.primary:hover { color: #182c34; }
+#message { min-height: 28px; font-weight: 500; }
+#connection { color: #53676f; overflow-wrap: anywhere; font-size: 14px; }
+.error { color: #ad3025; }
+small { color: #53676f; }
+</style>
+<main>
+<header><div><h1>FastHand 校准</h1><div id="connection">正在读取串口…</div></div><button id="pause">暂停读取 / 释放串口</button></header>
+<div class="card table"><table><thead><tr><th>关节</th><th>ID</th><th>原始读数</th><th>软件零位</th><th>相对角度</th><th>内收方向</th><th>已录行程</th></tr></thead><tbody id="rows"></tbody></table></div>
+<section class="card">
+<select id="joint" aria-label="选择关节"><option value="2">左肩 · ID 2</option><option value="1">左指 · ID 1</option><option value="3">右肩 · ID 3</option><option value="4">右指 · ID 4</option></select>
+<p>摆好选中关节后记录。可以重新记录任意一项，其他关节可停在当前姿态。每次点击都会保存。</p>
+<div class="actions"><button data-action="zero">当前位置设为零位</button><button data-action="baseline">记录方向起点</button><button data-action="direction">确认内收方向</button></div>
+<p>先记录方向起点，再向夹持中心转动选中关节，确认内收方向。接着分别摆到两个可用端点，顺序不限。</p>
+<div class="actions"><button data-action="endpoint_a">记录端点 A</button><button data-action="endpoint_b">记录端点 B</button></div>
+<p id="endpoints"></p>
+<div id="message" role="status"></div>
+<small>相对角度在方向确认后以内收为正。使用舵机调试工具时，先暂停读取，摆好姿态后关闭调试工具串口并恢复读取。记录零位会按同一实物端点重新计算角度。校准面板只发读取请求。</small>
+</section>
+</main>
+<script>
+const token = "__TOKEN__";
+const joint = document.querySelector("#joint");
+const message = document.querySelector("#message");
+let state = null;
+let busy = false;
+function format(x) { return x == null ? "—" : Number(x).toFixed(1) + "°"; }
+function render() {
+  const body = document.querySelector("#rows");
+  body.replaceChildren();
+  for (const row of state.rows) {
+    const tr = document.createElement("tr");
+    if (row.id === Number(joint.value)) tr.className = "selected";
+    const direction = row.sign == null ? "待确认" : row.sign > 0 ? "读数增加" : "读数减小";
+    const travel = row.range ? row.range.map(format).join(" ～ ") : "待记录";
+    for (const text of [row.label, row.id, row.raw ?? "—", row.zero, format(row.angle), direction, travel]) {
+      const td = document.createElement("td");
+      td.textContent = text;
+      tr.append(td);
+    }
+    tr.onclick = () => { joint.value = row.id; render(); };
+    body.append(tr);
+  }
+  const selected = state.rows.find(r => r.id === Number(joint.value));
+  document.querySelector("#endpoints").textContent = "已记录编码器端点  A " + (selected.endpoints.a ?? "—") + "  /  B " + (selected.endpoints.b ?? "—");
+  const faults = state.rows.filter(r => r.fault).map(r => "ID " + r.id + " 故障 " + r.fault).join("，");
+  document.querySelector("#connection").textContent = state.error || faults || (state.paused ? "读取已暂停，串口已释放" : "实时读取 · " + state.port);
+  document.querySelector("#connection").className = state.error || faults ? "error" : "";
+  document.querySelector("#pause").textContent = state.paused ? "恢复读取" : "暂停读取 / 释放串口";
+  for (const button of document.querySelectorAll("[data-action]")) button.disabled = state.paused || !!state.error || busy;
+}
+async function read() {
+  try {
+    const response = await fetch("/state", {headers: {"X-Calibration-Token": token}});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error);
+    state = result;
+    render();
+  } catch (error) {
+    document.querySelector("#connection").textContent = "连接失败 · " + error.message;
+    for (const button of document.querySelectorAll("[data-action]")) button.disabled = true;
+  } finally { setTimeout(read, 400); }
+}
+async function act(action) {
+  busy = true;
+  if (state) render();
+  try {
+    const response = await fetch("/action", {
+      method: "POST",
+      headers: {"Content-Type": "application/json", "X-Calibration-Token": token},
+      body: JSON.stringify({id: Number(joint.value), action})
+    });
+    const result = await response.json();
+    message.textContent = result.message || result.error;
+    message.className = response.ok ? "" : "error";
+  } catch (error) { message.textContent = error.message; }
+  finally { busy = false; if (state) render(); }
+}
+joint.onchange = () => { if (state) render(); };
+document.querySelector("#pause").onclick = () => act("pause");
+for (const button of document.querySelectorAll("[data-action]")) button.onclick = () => act(button.dataset.action);
+read();
+</script>
+</html>

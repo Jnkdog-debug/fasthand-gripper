@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Large third-party / exported CAD sources, kept outside git for now
+STEP/
+vendor/
+URDF/*.zip
+URDF/fasthand_fr3_description/meshes/
+
+# FreeCAD backups
+*.FCStd1
+*.FCBak
+
+# OS
+.DS_Store

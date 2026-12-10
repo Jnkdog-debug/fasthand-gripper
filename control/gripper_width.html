@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FastHand 夹持距离</title>
+<style>
+* { box-sizing: border-box; }
+body { font: 16px system-ui, sans-serif; background: #f1f4f6; color: #182c34; margin: 0; }
+main { max-width: 1100px; margin: 36px auto; padding: 0 24px; }
+h1 { font-size: 28px; }
+.layout { display: grid; grid-template-columns: 1fr 1.15fr; gap: 24px; }
+.card { background: white; padding: 24px; border-radius: 14px; margin-bottom: 24px; }
+label { display: block; margin-bottom: 18px; }
+input { display: block; margin-top: 8px; padding: 12px; border: 1px solid #b6c7cc; border-radius: 8px; width: 100%; font: inherit; }
+label.check { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+label.check input { width: auto; margin: 0; }
+button { background: #086d70; color: white; border: 0; padding: 12px 24px; border-radius: 8px; font: inherit; cursor: pointer; }
+button:disabled { opacity: .45; cursor: default; }
+p { line-height: 1.65; }
+svg { width: 100%; height: 350px; background: #f8fafb; border-radius: 10px; }
+td, th { padding: 13px 8px; text-align: left; border-bottom: 1px solid #e2e8eb; }
+table { width: 100%; border-collapse: collapse; }
+th, small { color: #53676f; }
+.error { color: #a22d23; }
+#result { font-size: 20px; font-weight: 600; }
+#hardware { line-height: 1.6; }
+pre { overflow: auto; max-height: 320px; font-size: 13px; }
+@media (max-width: 750px) { .layout { grid-template-columns: 1fr; } }
+</style>
+<main>
+<h1>FastHand 夹持距离</h1>
+<p>根据 URDF 计算左右对称姿态，输入毫米距离，查看四轴角度和校准编码器目标。</p>
+<div class="layout">
+<div class="card">
+<form id="form">
+<label>夹持距离 / mm<input id="width" type="number" min="0" step="0.1" value="40" required></label>
+<label class="check"><input id="parallel" type="checkbox" checked> 平行模式（肘 = −肩，末节保持朝向）</label>
+<label class="check"><input id="native" type="checkbox"> 满速（41 号块一起下发速度/转矩）</label>
+<label>运动转矩 / ‰（1000 = 100%）<input id="torque" type="number" min="1" max="1000" step="10" value="1000" required></label>
+<label>肘角 ÷ 肩角<input id="ratio" type="number" min="0" step="0.1" value="1" required></label>
+<label>单侧接触点向内补偿 / mm<input id="offset" type="number" min="0" step="0.1" value="0" required></label>
+<button>计算姿态</button>
+<button type="button" id="execute">执行到实机</button>
+<button type="button" id="stop" style="background:#a22d23;margin-top:12px">停止并卸力</button>
+</form>
+<p id="error" class="error" role="status"></p>
+<p id="motion" role="status">等待实机指令</p>
+<p id="feedback"></p>
+<p>平行模式以 URDF 直伸姿态为参考，肩 +θ、肘 −θ，末节保持朝向；四轴编码器方向均为内收加计数，无需分符号。间距由 URDF 的左右指尖坐标点定义，图中圆点表示该位置。接触点补偿按单侧从指尖点向夹持中心的 X 向距离填写。</p>
+<small>模型假定实物软件零姿态与 URDF 零姿态一致。校准端点采用 1° 测量容差。姿态预览尚未包含整机碰撞检查。</small>
+</div>
+<div class="card">
+<svg id="scene" viewBox="-90 5 180 145" aria-label="夹爪正面关节姿态示意图"></svg>
+<p id="result"></p>
+<small>骨架图使用 URDF 的实际关节中心与指尖位置。</small>
+</div>
+</div>
+<div class="card">
+<table><thead><tr><th>关节</th><th>ID</th><th>角度</th><th>编码器目标</th><th>当前指令范围</th></tr></thead><tbody id="rows"></tbody></table>
+<p id="hardware"></p>
+<details><summary>查看计算结果 JSON</summary><pre id="json"></pre></details>
+</div>
+</main>
+<script>
+const token = "__TOKEN__";
+const ns = "http://www.w3.org/2000/svg";
+const labels = {left_shoulder_joint: "左肩", left_elbow_joint: "左指", right_shoulder_joint: "右肩", right_elbow_joint: "右指"};
+function element(tag, attrs) {
+  const node = document.createElementNS(ns, tag);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+  return node;
+}
+function render(data) {
+  const svg = document.querySelector("#scene");
+  svg.replaceChildren();
+  svg.append(element("rect", {x:-57,y:14,width:114,height:16,rx:3,fill:"#375964"}));
+  for (const points of Object.values(data.points_mm)) {
+    const coords = [[points[0][0], 30], ...points.map(p => [p[0], p[2]])];
+    svg.append(element("polyline", {points:coords.map(p => p.join(",")).join(" "),fill:"none",stroke:"#568a99","stroke-width":6,"stroke-linejoin":"round"}));
+    for (const point of points) svg.append(element("circle", {cx:point[0],cy:point[2],r:2.7,fill:"#086d70"}));
+  }
+  const left = data.points_mm.left.at(-1), right = data.points_mm.right.at(-1);
+  svg.append(element("line", {x1:left[0],y1:left[2],x2:right[0],y2:right[2],stroke:"#dd8a35","stroke-width":1,"stroke-dasharray":"2 2"}));
+  const rows = document.querySelector("#rows");
+  rows.replaceChildren();
+  for (const servo of data.servos) {
+    const row = document.createElement("tr");
+    for (const value of [labels[servo.joint], servo.id, servo.angle_deg.toFixed(2) + "°", servo.encoder_ticks,
+                         servo.travel_ticks ? (servo.inside_configured_command_range ? "已测行程内" : "超出已测行程")
+                                            : (servo.inside_configured_command_range ? "范围内" : "未测内限位")]) {
+      const cell = document.createElement("td"); cell.textContent = value; row.append(cell);
+    }
+    rows.append(row);
+  }
+  document.querySelector("#result").textContent = "指尖点间距 " + data.computed_width_mm.toFixed(2) + " mm";
+  document.querySelector("#hardware").textContent = data.mode === "parallel"
+    ? (data.hardware_targets_ready
+        ? "平行模式已就绪：实机以 5°/s 插值同步运动，临时转矩限制为 20%，到位后保持。"
+        : "平行模式需要 joint_reference.json 中的 URDF 零姿态参考；当前只能预览。")
+    : "实机以 5°/s 插值同步运动，临时转矩限制为 20%。到位后保持，停止按钮卸力。";
+  document.querySelector("#json").textContent = JSON.stringify(data, null, 2);
+}
+async function solve(event) {
+  if (event) event.preventDefault();
+  document.querySelector("#error").textContent = "";
+  try {
+    const query = new URLSearchParams();
+    for (const name of ["width", "ratio", "offset"]) query.set(name, document.getElementById(name).value);
+    if (document.getElementById("parallel").checked) query.set("mode", "parallel");
+    const response = await fetch("/solve?" + query);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    render(data);
+  } catch (error) {
+    document.querySelector("#error").textContent = error.message;
+    document.querySelector("#rows").replaceChildren();
+    document.querySelector("#scene").replaceChildren();
+    document.querySelector("#result").textContent = "";
+    document.querySelector("#hardware").textContent = "";
+    document.querySelector("#json").textContent = "";
+  }
+}
+document.querySelector("#form").onsubmit = solve;
+async function command(path) {
+  const body = {};
+  for (const name of ["width", "ratio", "offset"]) body[name] = document.getElementById(name).value;
+  if (document.getElementById("parallel").checked) body.mode = "parallel";
+  body.native = document.getElementById("native").checked;
+  body.torque = document.getElementById("torque").value;
+  try {
+    const response = await fetch(path, {method:"POST",headers:{"Content-Type":"application/json","X-Control-Token":token},body:JSON.stringify(body)});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error);
+    document.querySelector("#error").textContent = "";
+    document.querySelector("#motion").textContent = result.message;
+  } catch (error) { document.querySelector("#error").textContent = error.message; }
+}
+async function status() {
+  try {
+    const response = await fetch("/status");
+    const result = await response.json();
+    document.querySelector("#motion").textContent = result.message;
+    document.querySelector("#execute").disabled = result.running;
+    document.querySelector("#feedback").textContent = Object.entries(result.positions).map(([id,pos]) => "ID " + id + " = " + pos).join("，");
+  } catch (error) { document.querySelector("#motion").textContent = "服务连接失败 · " + error.message; }
+  finally { setTimeout(status, 500); }
+}
+document.querySelector("#execute").onclick = () => command("/move");
+document.querySelector("#stop").onclick = () => command("/stop");
+const parallelBox = document.querySelector("#parallel");
+parallelBox.onchange = () => {
+  document.querySelector("#ratio").disabled = parallelBox.checked;
+  solve();
+};
+document.querySelector("#ratio").disabled = parallelBox.checked;
+solve();
+status();
+</script>
+</html>
