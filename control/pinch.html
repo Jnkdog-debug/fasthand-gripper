@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FastHand · 平面夹持分析</title>
+<style>
+body{background:#f4f6f6;color:#18313a;font:15px/1.6 system-ui;margin:3vw auto;padding:0 4%;max-width:1060px;font-variant-numeric:tabular-nums}
+main{display:grid;grid-template-columns:1.15fr 1fr;gap:24px}section,figure{margin:0;background:white;border-radius:16px;padding:20px}
+figure{background:#102e39;color:#d0e9eb;text-align:center}svg{width:100%;display:block}h1{font-size:24px;margin:0 0 16px}small,details{color:#546a72}label{display:block;margin-bottom:14px}input{accent-color:#007a76;width:100%;margin:8px 0}output{float:right;color:#00736c;font-weight:bold}
+table{width:100%;border-collapse:collapse;text-align:right;font-size:14px}td,th{padding:6px 0;border-bottom:1px solid #dde7e8}td:first-child,th:first-child{text-align:left}
+strong{font-size:30px;color:#00736c}details{margin:16px 0}summary{cursor:pointer}#status{color:#953e09}button{background:#e0f2ef;border:none;border-radius:7px;padding:9px;color:#07564f;cursor:pointer}
+@media(max-width:760px){main{display:flex;flex-direction:column}section,figure{padding:12px}h1{font-size:20px}}
+</style>
+<h1>FastHand　夹持姿态与力臂 <small> / 离线模拟</small></h1>
+<main><figure>
+<svg viewBox="-75 16 150 156" role="img" aria-label="左右指节的正视投影，绿色夹持面，橙色水平受力线"></svg>
+<figcaption id="cross"></figcaption>
+<small style="color:#aed1d6">青绿为指面 · 橙色为水平受力线 · 网格 10 mm</small>
+</figure>
+<section>
+<label>指面最小水平净距 <output></output><input id="width" type="range" min="0" max="65" value="10"></label>
+<label>单侧内倾增量 <output></output><input id="tilt" type="range" min="0" max="25" step=".5" value="10"></label>
+<label>各关节假设可用力矩 <output></output><input id="torque" type="range" min=".05" max="1" step=".01" value=".25"></label>
+<div aria-live="polite" id="report"></div>
+<button id="parallel">回到平行姿态</button>
+</section></main>
+<details open><summary>计算条件与适用范围</summary>
+<p>采用 Short10 ID63p3 的 URDF 关节与 STEP 指面。对称肩角由净距反解，肘角为内倾增量减肩角。净距取两指面共同高度上的最小 X 间距。橙线取共同最远端，假设两侧在此高度施加相等、相反的水平力。指面原有约 1.12° 的共同偏斜。</p>
+<p>单侧水平力上限取四轴中最小的可用力矩除以对应垂直力臂。0.25 N·m 来自 URDF 占位值，滑块仅供灵敏度比较。未计摩擦、重力、形变、热限制和控制误差，斜面接触可能滑动。越界姿态只用于数学比较。</p>
+<p>行程来自 joint_reference.json。轮廓为左右指节碰撞网格的 XZ 投影凸包，重叠只提示可能干涉。未检查掌部、同指内部、物体或运动路径。页面不连接舵机。</p>
+</details>
+<script>
+const model={"hulls":[[[[-11.9891,0.5112],[-11.9843,-0.6135],[-11.8742,-1.7328],[-11.6598,-2.8369],[-11.343,-3.9161],[-10.9266,-4.9608],[-10.4141,-5.962],[-9.8102,-6.9108],[-9.1201,-7.7989],[-8.3499,-8.6185],[-7.5063,-9.3624],[-6.5968,-10.0241],[-5.6294,-10.5976],[-4.6125,-11.0781],[-3.555,-11.4613],[-2.4664,-11.7438],[-1.3561,-11.9231],[-0.2338,-11.9977],[0.8905,-11.9669],[2.0069,-11.831],[3.1058,-11.5911],[4.1773,-11.2494],[5.2122,-10.8089],[6.2012,-10.2735],[7.1358,-9.6478],[8.0077,-8.9373],[8.8093,-8.1484],[9.5335,-7.2878],[10.1739,-6.3633],[10.725,-5.3828],[11.1818,-4.3551],[11.5405,-3.2891],[11.7977,-2.1942],[11.9513,-1.08],[11.9999,0.0437],[11.0893,55.7945],[10.109,56.8138],[-7.8876,57.1646],[-8.9069,56.1842]],[[-11.9965,0.2883],[-11.9708,-0.836],[-11.84,-1.9529],[-11.6052,-3.0527],[-11.2685,-4.1257],[-10.8328,-5.1624],[-10.302,-6.1538],[-9.6807,-7.0912],[-8.9743,-7.9663],[-8.1892,-8.7714],[-7.3321,-9.4995],[-6.4107,-10.1441],[-5.4329,-10.6997],[-4.4074,-11.1613],[-3.3432,-11.5249],[-2.2497,-11.7872],[-1.1364,-11.9461],[-0.0131,-12.0],[1.1103,-11.9485],[2.2239,-11.7921],[3.3181,-11.5322],[4.383,-11.1709],[5.4095,-10.7115],[6.3885,-10.1581],[7.3113,-9.5155],[8.17,-8.7893],[8.9569,-7.9859],[9.6651,-7.1123],[10.2885,-6.1763],[10.8215,-5.1861],[11.2594,-4.1503],[11.5985,-3.078],[11.8357,-1.9788],[11.969,-0.8621],[11.9971,0.2621],[10.753,44.799],[6.714,44.8777],[-9.6203,25.8393],[-11.9169,1.4101]]],[[[-11.9891,0.5112],[-11.9843,-0.6135],[-11.8742,-1.7328],[-11.6598,-2.8369],[-11.343,-3.9161],[-10.9266,-4.9608],[-10.4141,-5.962],[-9.8102,-6.9108],[-9.1201,-7.7989],[-8.3499,-8.6185],[-7.5063,-9.3624],[-6.5968,-10.0241],[-5.6294,-10.5976],[-4.6125,-11.0781],[-3.555,-11.4613],[-2.4664,-11.7438],[-1.3561,-11.9231],[-0.2338,-11.9977],[0.8905,-11.9669],[2.0069,-11.831],[3.1058,-11.5911],[4.1773,-11.2494],[5.2122,-10.8089],[6.2012,-10.2735],[7.1358,-9.6478],[8.0077,-8.9373],[8.8093,-8.1484],[9.5335,-7.2878],[10.1739,-6.3633],[10.725,-5.3828],[11.1818,-4.3551],[11.5405,-3.2891],[11.7977,-2.1942],[11.9513,-1.08],[11.9999,0.0437],[11.0893,55.7945],[10.109,56.8138],[-7.8876,57.1646],[-8.9069,56.1842]],[[-11.9965,0.2883],[-11.9708,-0.836],[-11.84,-1.9529],[-11.6052,-3.0527],[-11.2685,-4.1257],[-10.8328,-5.1624],[-10.302,-6.1538],[-9.6807,-7.0912],[-8.9743,-7.9663],[-8.1892,-8.7714],[-7.3321,-9.4995],[-6.4107,-10.1441],[-5.4329,-10.6997],[-4.4074,-11.1613],[-3.3432,-11.5249],[-2.2497,-11.7872],[-1.1364,-11.9461],[-0.0131,-12.0],[1.1103,-11.9485],[2.2239,-11.7921],[3.3181,-11.5322],[4.383,-11.1709],[5.4095,-10.7115],[6.3885,-10.1581],[7.3113,-9.5155],[8.17,-8.7893],[8.9569,-7.9859],[9.6651,-7.1123],[10.2885,-6.1763],[10.8215,-5.1861],[11.2594,-4.1503],[11.5985,-3.078],[11.8357,-1.9788],[11.969,-0.8621],[11.9971,0.2621],[10.3759,25.4496],[-5.2041,45.11],[-9.2432,45.1887]]]],"refs":{"2":{"role":"left_shoulder","urdf_zero_ticks":2048,"travel_ticks":{"min":784,"max":2529}},"1":{"role":"left_elbow","urdf_zero_ticks":2048,"travel_ticks":{"min":1540,"max":2048}},"3":{"role":"right_shoulder","urdf_zero_ticks":2048,"travel_ticks":{"min":756,"max":2448}},"4":{"role":"right_elbow","urdf_zero_ticks":2048,"travel_ticks":{"min":1719,"max":2048}}},"pads":[[[10.265878,19.80372],[10.753026,44.798973]],[[-9.730325,20.193439],[-9.243176,45.188692]]]}
+const $=id=>document.getElementById(id), rad=Math.PI/180
+function place([x,z],[a,b],deg){
+ const c=Math.cos(deg*rad),s=Math.sin(deg*rad)
+ return [x+c*a+s*b,z-s*a+c*b]
+}
+function pose(q,t){
+ const fingers=[1,-1].map((sign,i)=>{
+  const shoulder=[-43*sign,40], elbow=place(shoulder,[.9255821042,47.49098123],sign*q)
+  const [a,b]=model.pads[i].map(p=>place(elbow,p,sign*t))
+  const slope=(b[0]-a[0])/(b[1]-a[1])
+  return {shoulder,elbow,a,b,slope,x:z=>a[0]+slope*(z-a[1])}
+ })
+ const [l,r]=fingers,z=Math.min(l.b[1],r.b[1])
+ return {fingers,z,gap:r.x(z)-l.x(z)}
+}
+function solve(w,t,tau){
+ let lo=-40,hi=75
+ for(let i=0;i<42;i++){
+  const mid=(lo+hi)/2
+  if(pose(mid,t).gap>w) lo=mid
+  else hi=mid
+ }
+ const q=(lo+hi)/2,p=pose(q,t)
+ const rows=[]
+ p.fingers.forEach((f,i)=>{
+  f.polys=[f.shoulder,f.elbow].map((joint,j)=>{
+   const angle=j?t-q:q,id=[[2,1],[3,4]][i][j],ref=model.refs[id],range=ref.travel_ticks
+   const ticks=ref.urdf_zero_ticks+Math.round(angle*4096/360)
+   rows.push({id,angle,ticks,ok:ticks>=range.min&&ticks<=range.max,arm:Math.abs(p.z-joint[1])})
+   return model.hulls[i][j].map(pt=>place(joint,pt,(i?-1:1)*(j?t:q)))
+  })
+ })
+ const [l,r]=p.fingers
+ const overlap=l.polys.some(a=>r.polys.some(b=>intersects(a,b)))
+ return {...p,rows,overlap,force:1000*tau/Math.max(...rows.map(r=>r.arm))}
+}
+function intersects(a,b){
+ return [a,b].every(poly=>poly.every(([x,y],i)=>{
+  const [u,v]=poly[(i+1)%poly.length]
+  const proj=([m,n])=>(u-x)*n-(v-y)*m
+  const A=a.map(proj), B=b.map(proj)
+  return Math.min(...A)<=Math.max(...B)&&Math.min(...B)<=Math.max(...A)
+ }))
+}
+function draw(){
+ const [w,t,tau]=['width','tilt','torque'].map(id=>+$(id).value)
+ document.querySelectorAll('output').forEach((o,i)=>o.value=[w+' mm',t+'°',tau.toFixed(2)+' N·m'][i])
+ const p=solve(w,t,tau),base=solve(w,0,tau),[l,r]=p.fingers,z=p.z
+ const line=(a,b,color,width=.4,dash='')=>`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${color}" stroke-width="${width}" stroke-dasharray="${dash}"/>`
+ let s='<defs><pattern id="grid" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M0 10V0H10" fill="none" stroke="#31515b" stroke-width=".35"/></pattern></defs><rect x="-75" y="16" width="150" height="156" fill="url(#grid)"/><rect x="-55" y="28" width="110" height="20" rx="5" fill="#486974"/>'
+ const depth=t?p.gap/(l.slope-r.slope):Infinity
+ for(const f of p.fingers){
+  for(const poly of f.polys)s+=`<polygon points="${poly.join(' ')}" fill="${p.overlap?'#92594a':'#396377'}" stroke="#a1c6d2" stroke-width=".45"/>`
+  for(const [x,y] of [f.shoulder,f.elbow])s+=`<circle cx="${x}" cy="${y}" r="6" fill="#183e4c" stroke="#91bec9"/><circle cx="${x}" cy="${y}" r="2" fill="#a1c6d2"/>`
+  const end=Math.min(z+depth,171)
+  s+=line(f.a,f.b,'#69efd0',1.3)+line(f.b,[f.x(end),end],'#69efd0',.5,'2 1')
+ }
+ if(z+depth<171)s+=`<circle cx="${l.x(z+depth)}" cy="${z+depth}" r="1.35" fill="#69efd0"/>`
+ s+=line([-66,z],[66,z],'#ffbd65',.45,'2 1')
+ for(const f of p.fingers)s+=`<circle cx="${f.x(z)}" cy="${z}" r="1.2" fill="#ffbd65"/>`
+ document.querySelector('svg').innerHTML=s
+ $('cross').textContent=t?'延长线交点距受力线 '+depth.toFixed(1)+' mm'+(z+depth>171?'（图外）':''):'两指面平行'
+ const bad=p.rows.filter(a=>!a.ok).map(a=>a.id)
+ const diff=100*(p.force/base.force-1)
+ $('report').innerHTML=`单侧水平力上限　<strong>${p.force.toFixed(2)} N</strong>
+ <div>平行基准 ${base.force.toFixed(2)} N · 变化 ${diff.toFixed(1)}% ${base.rows.some(a=>!a.ok)?'（基准越界）':''}</div>
+ <p id="status">${bad.length?'超记录行程 ID '+bad.join('、'):'四轴在记录行程内'} · ${p.overlap?'投影重叠':'左右投影分离'}</p>
+ <table><tr><th>轴 / ID</th><th>角度</th><th>力臂 mm</th><th>计数</th></tr>
+ ${p.rows.map((a,i)=>`<tr><td>${['左肩','左肘','右肩','右肘'][i]} ${a.id}</td><td>${a.angle.toFixed(1)}°</td><td>${a.arm.toFixed(1)}</td><td>${a.ticks}${a.ok?'':' ⚠'}</td></tr>`).join('')}</table>
+ <p><small>⚠ 超记录行程　·　力矩未经实测</small></p>`
+}
+document.querySelectorAll('input').forEach(e=>e.oninput=draw)
+$('parallel').onclick=()=>{$('tilt').value=0;draw()}
+draw()
+</script></html>

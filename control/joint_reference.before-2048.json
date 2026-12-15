@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "hardware_zero": "mechanical_open",
+  "positive_direction": "inward",
+  "servos": {
+    "2": {
+      "role": "left_shoulder",
+      "urdf_zero_ticks": 1264,
+      "travel_ticks": {
+        "min": 0,
+        "max": 1745
+      }
+    },
+    "1": {
+      "role": "left_elbow",
+      "urdf_zero_ticks": 810,
+      "travel_ticks": {
+        "min": 302,
+        "max": 810
+      }
+    },
+    "3": {
+      "role": "right_shoulder",
+      "urdf_zero_ticks": 1292,
+      "travel_ticks": {
+        "min": 0,
+        "max": 1692
+      }
+    },
+    "4": {
+      "role": "right_elbow",
+      "urdf_zero_ticks": 1148,
+      "travel_ticks": {
+        "min": 819,
+        "max": 1148
+      }
+    }
+  }
+}

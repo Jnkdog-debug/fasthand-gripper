@@ -60,17 +60,58 @@ class Kinematics:
         points = self.forward(shoulder, elbow)
         return points["right"][-1][0] - points["left"][-1][0] - 2 * contact_offset
 
-    def parallel(self, width, contact_offset=0.):
+    def parallel_faces(self, points, tilt=0.):
+        """Short10 ID63p3, 31 x 25 mm pads in distal XZ (mm), from STEP.
+        Rotate pads by the summed joint angles. Compare at common Z.
+        """
+        local = {"left": ((10.265878, 19.803720), (10.753026, 44.798973)),
+                 "right": ((-9.730325, 20.193439), (-9.243176, 45.188692))}
+        if self.urdf.resolve() != DEFAULT_URDF.resolve():
+            return {}
+        faces = {}
+        for side, ends in local.items():
+            x0, _, z0 = points[side][1]
+            angle = math.radians(tilt if side == "left" else -tilt)
+            c, s = math.cos(angle), math.sin(angle)
+            faces[side] = [[x0+c*x+s*z, z0-s*x+c*z] for x, z in ends]
+        start = max(face[0][1] for face in faces.values())
+        end = min(face[1][1] for face in faces.values())
+        if start >= end:
+            return {}
+
+        def x_at(side, z):
+            (x0,z0), (x1,z1) = faces[side]
+            return x0 + (x1-x0)*(z-z0)/(z1-z0)
+
+        widths = [x_at("right", z)-x_at("left", z) for z in (start,end)]
+        return {"pad_edges_xz_mm": faces, "pad_gap_min_mm": min(widths),
+                "pad_gap_max_mm": max(widths)}
+
+    def parallel(self, width, contact_offset=0., *, reference_width=False, tilt=0.):
+        if not 0 <= tilt <= 25 or (tilt and reference_width):
+            raise ValueError("内倾角需在 0–25°，仅支持指面净距")
         if not all(math.isfinite(n) for n in (width, contact_offset)) or min(width, contact_offset) < 0:
             raise ValueError("距离和接触点补偿应为非负有限数值")
-        maximum = self.gap(0, 0, contact_offset)
-        minimum = max(0., self.gap(90, -90, contact_offset))
+        if contact_offset and not reference_width:
+            raise ValueError("平行净距已计入指面，旧补偿请配合 --reference-width 使用")
+
+        def aperture(angle, inclination=tilt):
+            if reference_width:
+                return self.gap(angle, -angle, contact_offset)
+            faces = self.parallel_faces(self.forward(angle, inclination-angle), inclination)
+            if not faces:
+                raise ValueError("当前模型缺少匹配的平行夹持面，请使用 --reference-width")
+            return faces["pad_gap_min_mm"]
+
+        lower = -40. if tilt else 0.
+        maximum = min(65., aperture(lower)) if tilt else aperture(lower)
+        minimum = max(0., aperture(90))
         if not minimum <= width <= maximum:
             raise ValueError(f"平行夹持的几何间距范围为 {minimum:.2f}–{maximum:.2f} mm")
-        low, high = 0., 90.
+        low, high = lower, 90.
         for _ in range(60):
             shoulder = (low + high) / 2
-            if self.gap(shoulder, -shoulder, contact_offset) > width:
+            if aperture(shoulder) > width:
                 low = shoulder
             else:
                 high = shoulder
@@ -83,7 +124,7 @@ class Kinematics:
         servos = []
         travel_known = reference is not None
         for pid, role in ((1, "left_elbow"), (2, "left_shoulder"), (3, "right_shoulder"), (4, "right_elbow")):
-            angle = shoulder if role.endswith("shoulder") else -shoulder
+            angle = shoulder if role.endswith("shoulder") else tilt-shoulder
             ticks, motor_angle, inside, travel = None, None, False, None
             if reference:
                 entry = reference["servos"][str(pid)]
@@ -101,17 +142,30 @@ class Kinematics:
             servos.append({"id": pid, "joint": role + "_joint", "angle_deg": angle,
                            "angle_rad": math.radians(angle), "servo_angle_deg": motor_angle,
                            "encoder_ticks": ticks, "inside_configured_command_range": inside,
+                           "inside_recorded_travel": (None if travel is None else
+                                                      travel["min"] <= ticks <= travel["max"]),
                            "travel_ticks": travel})
         ready = (reference is not None
                  and all(servo["inside_configured_command_range"] for servo in servos))
-        return {"requested_width_mm": width, "computed_width_mm": self.gap(shoulder, -shoulder, contact_offset),
-                "contact_offset_mm": contact_offset, "mode": "parallel",
-                "servos": servos, "points_mm": self.forward(shoulder, -shoulder),
+        if tilt:
+            ready = ready and travel_known and all(s["inside_recorded_travel"] for s in servos)
+        points = self.forward(shoulder, tilt-shoulder)
+        qs = round(shoulder / DEG) * DEG
+        qe = round((tilt-shoulder) / DEG) * DEG
+        return {**self.parallel_faces(points, tilt), "tilt_deg": tilt,
+                "reference_gap_mm": self.gap(shoulder, tilt-shoulder, 0),
+                "requested_width_mm": width, "computed_width_mm": aperture(shoulder),
+                "width_basis": "reference" if reference_width else "pad_gap",
+                "quantized_width_mm": aperture(qs, qs+qe),
+                "contact_offset_mm": contact_offset, "mode": "pinch" if tilt else "parallel",
+                "servos": servos, "points_mm": points,
                 "hardware_targets_ready": ready,
+                "outside_recorded_travel_ids": [s["id"] for s in servos
+                                                 if s["inside_recorded_travel"] is False],
                 "travel_limits_known": travel_known,
                 "zero_reference_available": reference is not None,
-                "assumptions": ["平行指末节保持 URDF 零姿态朝向", "需核对重新设置的硬件零位及对应实物姿态",
-                                "目标只按编码器范围约束，机械行程由实物限位保护"]}
+                "assumptions": ["内倾模式按已记录行程检查目标，未检查整机碰撞"] if tilt else ["平行指末节保持 URDF 零姿态朝向", "需核对重新设置的硬件零位及对应实物姿态",
+                                "ready 只检查参考和编码器范围，未按已记录行程拦截。指面净距是目标姿态预测"]}
 
     def solve(self, width, ratio=1., contact_offset=0., tolerance=1.):
         if not all(math.isfinite(n) for n in (width, ratio, contact_offset, tolerance)):
@@ -188,7 +242,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--urdf", type=Path, default=DEFAULT_URDF)
     parser.add_argument("--config", type=Path, default=Path(__file__).resolve().with_name("calibration.json"))
-    parser.add_argument("--width", type=float, default=40., help="指尖点间距，mm")
+    parser.add_argument("--width", type=float, default=40., help="平行模式为指面净距，其他模式为参考点间距，mm")
+    parser.add_argument("--reference-width", action="store_true", help="命令行平行模式沿用旧参考点间距")
     parser.add_argument("--elbow-ratio", type=float, default=1.)
     parser.add_argument("--contact-offset-mm", type=float, default=0.)
     parser.add_argument("--calibration-tolerance-deg", type=float, default=1.)
@@ -205,23 +260,48 @@ def main():
                         help="运动转矩限制 1–1000（1000 = 100%%）；默认满速 1000、慢速 200")
     parser.add_argument("--servo-speed", type=int, default=3400,
                         help="满速模式的舵机速度值（默认 3400）")
+    parser.add_argument("--tilt", type=float, help="单侧内倾增量 0–25°，按指面净距求解")
     parser.add_argument("--parallel", action="store_true", help="肩肘反向补偿，保持末节方向")
     parser.add_argument("--reference", type=Path, help="机械零点到 URDF 零姿态的四轴参考文件")
     args = parser.parse_args()
+    if args.tilt is not None and (args.serve or args.parallel or args.reference_width or args.reference):
+        parser.error("--tilt 单独用于命令行，使用默认姿态参考，不能与平行模式混用")
+    use_pads = args.parallel or args.tilt is not None
+    if args.reference_width and (not args.parallel or args.serve):
+        parser.error("--reference-width 仅用于命令行 --parallel")
     model = Kinematics(args.urdf, args.config, args.reference)
     controller = Controller(args.config, args.port, args.baud)
     if not args.serve:
-        result = model.parallel(args.width, args.contact_offset_mm) if args.parallel else model.solve(args.width, args.elbow_ratio, args.contact_offset_mm, args.calibration_tolerance_deg)
+        if use_pads:
+            result = model.parallel(args.width, args.contact_offset_mm,
+                                    reference_width=args.reference_width, tilt=args.tilt or 0.)
+            if args.tilt is not None:
+                result["hardware_targets_ready"] &= (result["travel_limits_known"]
+                                                     and not result["outside_recorded_travel_ids"])
+        else:
+            result = model.solve(args.width, args.elbow_ratio, args.contact_offset_mm,
+                                 args.calibration_tolerance_deg)
         print(json.dumps(result, ensure_ascii=False, indent=2))
+        if result.get("outside_recorded_travel_ids"):
+            import sys
+            print(f"警告：目标超出记录行程，舵机 ID {result['outside_recorded_travel_ids']}。", file=sys.stderr)
         if args.execute:
+            if args.tilt is not None and not result["hardware_targets_ready"]:
+                raise ValueError("内倾目标超出记录行程或缺少标定，已阻止下发")
             if not result["hardware_targets_ready"]:
                 raise ValueError("平行模式需要 joint_reference.json 中的 URDF 零姿态参考")
             torque = args.torque if args.torque is not None else (1000 if args.native_speed else 200)
             outcome = controller.move({s["id"]: s["encoder_ticks"] for s in result["servos"]}, args.speed,
-                                      reference=args.parallel, native=args.native_speed,
+                                      reference=use_pads, native=args.native_speed,
                                       torque=torque, servo_speed=args.servo_speed)
-            if outcome == "contact":
-                print("已接触，保持当前转矩")
+            positions = controller.status()["positions"]
+            print(json.dumps({
+                "motion_result": "stalled_or_timeout" if outcome == "contact" else "within_tolerance",
+                "last_feedback_ticks": positions,
+                "feedback_minus_target_ticks": {
+                    s["id"]: positions[s["id"]] - s["encoder_ticks"] for s in result["servos"]
+                },
+            }, ensure_ascii=False))
         return
     token = secrets.token_urlsafe(24)
     page = Path(__file__).with_name("gripper_width.html").read_text().replace("__TOKEN__", token).encode()
@@ -236,10 +316,12 @@ def main():
             elif url.path == "/solve":
                 try:
                     query = parse_qs(url.query)
-                    width = float(query.get("width", ["40"])[0])
+                    width = float(query.get("width", ["10"])[0])
                     offset = float(query.get("offset", ["0"])[0])
-                    if query.get("mode", [""])[0] == "parallel":
-                        result = model.parallel(width, offset)
+                    mode = query.get("mode", ["pinch"])[0]
+                    if mode in ("parallel", "pinch"):
+                        tilt = 0. if mode == "parallel" else float(query.get("tilt", ["10"])[0])
+                        result = model.parallel(width, offset if mode == "parallel" else 0., tilt=tilt)
                     else:
                         result = model.solve(width, float(query.get("ratio", ["1"])[0]),
                                              offset, args.calibration_tolerance_deg)
@@ -268,10 +350,17 @@ def main():
                 if self.path == "/move":
                     native = bool(data.get("native"))
                     torque = int(data.get("torque", 1000))
-                    if data.get("mode") == "parallel":
-                        result = model.parallel(float(data["width"]), float(data["offset"]))
-                        if not result["hardware_targets_ready"]:
-                            raise ValueError("平行模式需要 joint_reference.json 中的 URDF 零姿态参考")
+                    mode = data.get("mode", "pinch")
+                    if mode in ("parallel", "pinch"):
+                        if mode == "parallel":
+                            result = model.parallel(float(data["width"]), float(data.get("offset", 0)))
+                            if not result["hardware_targets_ready"]:
+                                raise ValueError("平行模式需要 joint_reference.json 中的 URDF 零姿态参考")
+                        else:
+                            result = model.parallel(float(data["width"]), 0.,
+                                                    tilt=float(data.get("tilt", 10)))
+                            if not result["hardware_targets_ready"]:
+                                raise ValueError("内倾目标超出记录行程或缺少姿态参考")
                         controller.start(result, args.speed, reference=True, native=native,
                                          torque=torque, servo_speed=args.servo_speed)
                     else:

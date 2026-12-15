@@ -11,7 +11,7 @@ h1 { font-size: 28px; }
 .layout { display: grid; grid-template-columns: 1fr 1.15fr; gap: 24px; }
 .card { background: white; padding: 24px; border-radius: 14px; margin-bottom: 24px; }
 label { display: block; margin-bottom: 18px; }
-input { display: block; margin-top: 8px; padding: 12px; border: 1px solid #b6c7cc; border-radius: 8px; width: 100%; font: inherit; }
+input, select { display: block; margin-top: 8px; padding: 12px; border: 1px solid #b6c7cc; border-radius: 8px; width: 100%; font: inherit; }
 label.check { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
 label.check input { width: auto; margin: 0; }
 button { background: #086d70; color: white; border: 0; padding: 12px 24px; border-radius: 8px; font: inherit; cursor: pointer; }
@@ -33,12 +33,14 @@ pre { overflow: auto; max-height: 320px; font-size: 13px; }
 <div class="layout">
 <div class="card">
 <form id="form">
-<label>夹持距离 / mm<input id="width" type="number" min="0" step="0.1" value="40" required></label>
-<label class="check"><input id="parallel" type="checkbox" checked> 平行模式（肘 = −肩，末节保持朝向）</label>
+<label><span id="widthLabel">指面净距 / mm</span><input id="width" type="number" min="0" step="0.1" value="10" required></label>
+<label>夹持模式<select id="mode">
+<option value="pinch" selected>内倾指尖夹持（捏取）</option>
+<option value="parallel">平行夹持</option>
+</select></label>
+<label>单侧内倾角 / °<input id="tilt" type="number" min="0" max="25" step="1" value="10" required></label>
 <label class="check"><input id="native" type="checkbox"> 满速（41 号块一起下发速度/转矩）</label>
 <label>运动转矩 / ‰（1000 = 100%）<input id="torque" type="number" min="1" max="1000" step="10" value="1000" required></label>
-<label>肘角 ÷ 肩角<input id="ratio" type="number" min="0" step="0.1" value="1" required></label>
-<label>单侧接触点向内补偿 / mm<input id="offset" type="number" min="0" step="0.1" value="0" required></label>
 <button>计算姿态</button>
 <button type="button" id="execute">执行到实机</button>
 <button type="button" id="stop" style="background:#a22d23;margin-top:12px">停止并卸力</button>
@@ -46,7 +48,7 @@ pre { overflow: auto; max-height: 320px; font-size: 13px; }
 <p id="error" class="error" role="status"></p>
 <p id="motion" role="status">等待实机指令</p>
 <p id="feedback"></p>
-<p>平行模式以 URDF 直伸姿态为参考，肩 +θ、肘 −θ，末节保持朝向；四轴编码器方向均为内收加计数，无需分符号。间距由 URDF 的左右指尖坐标点定义，图中圆点表示该位置。接触点补偿按单侧从指尖点向夹持中心的 X 向距离填写。</p>
+<p>内倾指尖夹持（默认）：肩 +θ、肘 tilt−θ，两侧指面按内倾角向中心收拢，适合 10–30 mm 的小物体；目标按已记录行程检查，超出时拒绝执行。平行夹持：肩 +θ、肘 −θ，末节保持朝向，适合较大的物体。</p>
 <small>模型假定实物软件零姿态与 URDF 零姿态一致。校准端点采用 1° 测量容差。姿态预览尚未包含整机碰撞检查。</small>
 </div>
 <div class="card">
@@ -81,22 +83,30 @@ function render(data) {
   }
   const left = data.points_mm.left.at(-1), right = data.points_mm.right.at(-1);
   svg.append(element("line", {x1:left[0],y1:left[2],x2:right[0],y2:right[2],stroke:"#dd8a35","stroke-width":1,"stroke-dasharray":"2 2"}));
+  for (const [[x1,y1],[x2,y2]] of Object.values(data.pad_edges_xz_mm || {})) {
+    svg.append(element("line", {x1,y1,x2,y2,stroke:"#16834f","stroke-width":1.4}));
+  }
   const rows = document.querySelector("#rows");
   rows.replaceChildren();
   for (const servo of data.servos) {
     const row = document.createElement("tr");
     for (const value of [labels[servo.joint], servo.id, servo.angle_deg.toFixed(2) + "°", servo.encoder_ticks,
-                         servo.travel_ticks ? (servo.inside_configured_command_range ? "已测行程内" : "超出已测行程")
+                         servo.travel_ticks ? (servo.travel_ticks.min <= servo.encoder_ticks && servo.encoder_ticks <= servo.travel_ticks.max ? "已测行程内" : "超出已测行程")
                                             : (servo.inside_configured_command_range ? "范围内" : "未测内限位")]) {
       const cell = document.createElement("td"); cell.textContent = value; row.append(cell);
     }
     rows.append(row);
   }
-  document.querySelector("#result").textContent = "指尖点间距 " + data.computed_width_mm.toFixed(2) + " mm";
-  document.querySelector("#hardware").textContent = data.mode === "parallel"
+  document.querySelector("#result").textContent = data.pad_edges_xz_mm
+    ? "绿线为夹持面，模型净距 " + data.pad_gap_min_mm.toFixed(2) + "–" +
+      data.pad_gap_max_mm.toFixed(2) + " mm。橙线为参考点 X 间距 " +
+      data.reference_gap_mm.toFixed(2) + " mm。仅为几何预测，未标定实机。"
+    : "补偿后参考间距 " + data.computed_width_mm.toFixed(2) + " mm";
+  const modeText = data.mode === "pinch" ? "内倾指尖夹持" : "平行夹持";
+  document.querySelector("#hardware").textContent = data.pad_edges_xz_mm
     ? (data.hardware_targets_ready
-        ? "平行模式已就绪：实机以 5°/s 插值同步运动，临时转矩限制为 20%，到位后保持。"
-        : "平行模式需要 joint_reference.json 中的 URDF 零姿态参考；当前只能预览。")
+        ? modeText + "：已生成编码器目标" + (data.mode === "pinch" ? "，四轴均在已测行程内。" : "；已测行程仅供对照，程序未按行程拦截。")
+        : modeText + "：需要 joint_reference.json，或目标超出已测行程。")
     : "实机以 5°/s 插值同步运动，临时转矩限制为 20%。到位后保持，停止按钮卸力。";
   document.querySelector("#json").textContent = JSON.stringify(data, null, 2);
 }
@@ -105,8 +115,10 @@ async function solve(event) {
   document.querySelector("#error").textContent = "";
   try {
     const query = new URLSearchParams();
-    for (const name of ["width", "ratio", "offset"]) query.set(name, document.getElementById(name).value);
-    if (document.getElementById("parallel").checked) query.set("mode", "parallel");
+    const mode = document.getElementById("mode").value;
+    query.set("width", document.getElementById("width").value);
+    query.set("mode", mode);
+    query.set("tilt", mode === "parallel" ? "0" : document.getElementById("tilt").value);
     const response = await fetch("/solve?" + query);
     const data = await response.json();
     if (!response.ok) throw new Error(data.error);
@@ -123,8 +135,10 @@ async function solve(event) {
 document.querySelector("#form").onsubmit = solve;
 async function command(path) {
   const body = {};
-  for (const name of ["width", "ratio", "offset"]) body[name] = document.getElementById(name).value;
-  if (document.getElementById("parallel").checked) body.mode = "parallel";
+  const mode = document.getElementById("mode").value;
+  body.width = document.getElementById("width").value;
+  body.mode = mode;
+  body.tilt = mode === "parallel" ? 0 : document.getElementById("tilt").value;
   body.native = document.getElementById("native").checked;
   body.torque = document.getElementById("torque").value;
   try {
@@ -147,12 +161,13 @@ async function status() {
 }
 document.querySelector("#execute").onclick = () => command("/move");
 document.querySelector("#stop").onclick = () => command("/stop");
-const parallelBox = document.querySelector("#parallel");
-parallelBox.onchange = () => {
-  document.querySelector("#ratio").disabled = parallelBox.checked;
+const modeBox = document.querySelector("#mode");
+const tiltInput = document.querySelector("#tilt");
+modeBox.onchange = () => {
+  tiltInput.disabled = modeBox.value === "parallel";
   solve();
 };
-document.querySelector("#ratio").disabled = parallelBox.checked;
+tiltInput.disabled = modeBox.value === "parallel";
 solve();
 status();
 </script>
