@@ -85,6 +85,11 @@ flowchart LR
 
 ## 代码仓库
 
-控制、标定、平行夹持和满速下发在 `control/`，URDF 在 `URDF/fasthand_fr3_description/`，生成脚本在 `src/`。
+控制和标定见 [control](control/)，模型生成脚本见 [src](src/)。FR3 整臂与 FastHand 的两个 ROS 2 描述包都包含 7 个机械臂关节、4 个手指关节和所需网格。请按需复制整个包到工作空间的 `src/`。
 
-本仓库不包含 `STEP/`、`vendor/` 和 URDF 网格大文件。URDF 网格单独放在 [fasthand-fr3-description](https://github.com/Jnkdog-debug/fasthand-fr3-description)。
+- [FR3 + FastHand + Gemini 305](URDF/fr3_fasthand_description/) 包含相机和光学坐标系。
+- [FR3 + FastHand 无相机版](URDF/fr3_fasthand_no_camera_description/) 去掉了相机与支架。
+
+组合模型用于运动学和可视化。FR3 全零姿态超出部分关节限位，预览请使用各包 README 中的推荐姿态。手指模型限位未经整机碰撞验证。
+
+[独立夹爪描述包](URDF/fasthand_fr3_description/) 的网格单独放在 [fasthand-fr3-description](https://github.com/Jnkdog-debug/fasthand-fr3-description)。本仓库不包含 `STEP/` 和 `vendor/`。
